@@ -76,6 +76,59 @@ def insert_document(title: str, content: str) -> int:
             return int(doc_id_var.getvalue()[0])
 
 
+def _insert_row(
+    cur: Any,
+    title: str,
+    content: str,
+    vector: list[float] | None,
+    parent_id: int | None = None,
+    chunk_index: int | None = None,
+) -> int:
+    doc_id_var = cur.var(int)
+    cur.execute(
+        """
+        INSERT INTO documents (title, content, embedding, parent_id, chunk_index)
+        VALUES (:title, :content, :embedding, :parent_id, :chunk_index)
+        RETURNING id INTO :doc_id
+        """,
+        {
+            "title": title,
+            "content": content,
+            "embedding": vector,
+            "parent_id": parent_id,
+            "chunk_index": chunk_index,
+            "doc_id": doc_id_var,
+        },
+    )
+    return int(doc_id_var.getvalue()[0])
+
+
+def insert_chunked_document(
+    title: str, preview: str, chunks: list[tuple[int, str]]
+) -> tuple[int, list[int]]:
+    """Insert a parent row and its chunks in ONE transaction.
+
+    The parent row carries only ``preview`` and no embedding (so it never shows up in
+    similarity search); each chunk is embedded and linked via ``parent_id``/``chunk_index``.
+    Embeddings are computed before a connection is taken. If any insert fails, nothing is
+    committed. Returns ``(parent_id, chunk_ids)``.
+    """
+    vectors = [embed(text) for _, text in chunks]
+    with get_connection() as conn:
+        try:
+            with conn.cursor() as cur:
+                parent_id = _insert_row(cur, title, preview, None)
+                chunk_ids = [
+                    _insert_row(cur, title, text, vec, parent_id, index)
+                    for (index, text), vec in zip(chunks, vectors, strict=True)
+                ]
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    return parent_id, chunk_ids
+
+
 def search_similar(query: str, top_k: int = 5) -> list[dict[str, Any]]:
     """Find the top_k most similar documents to the query text."""
     query_vector = embed(query)
@@ -86,6 +139,7 @@ def search_similar(query: str, top_k: int = 5) -> list[dict[str, Any]]:
                 SELECT id, title, content,
                        VECTOR_DISTANCE(embedding, :query_vec, COSINE) AS distance
                 FROM documents
+                WHERE embedding IS NOT NULL
                 ORDER BY VECTOR_DISTANCE(embedding, :query_vec, COSINE)
                 FETCH FIRST :top_k ROWS ONLY
                 """,

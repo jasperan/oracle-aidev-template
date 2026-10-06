@@ -13,7 +13,7 @@ import os
 from typing import Any
 
 from app.db import get_connection
-from app.vector_search import embed
+from app.vector_search import embed, to_vector
 
 CACHE_THRESHOLD = float(os.getenv("CACHE_SIMILARITY_THRESHOLD", "0.15"))
 
@@ -35,7 +35,7 @@ def lookup(query: str) -> dict[str, Any] | None:
                 ORDER BY VECTOR_DISTANCE(query_embedding, :qvec, COSINE)
                 FETCH FIRST 1 ROWS ONLY
                 """,
-                {"qvec": query_vec, "threshold": CACHE_THRESHOLD},
+                {"qvec": to_vector(query_vec), "threshold": CACHE_THRESHOLD},
             )
             row = cur.fetchone()
             if row is None:
@@ -72,7 +72,7 @@ def store(query: str, response: str, model_name: str = "unknown") -> int:
                 """,
                 {
                     "query": query,
-                    "qvec": query_vec,
+                    "qvec": to_vector(query_vec),
                     "response": response,
                     "model": model_name,
                     "new_id": id_var,
@@ -93,7 +93,7 @@ def invalidate(query: str, threshold: float = CACHE_THRESHOLD) -> int:
                 DELETE FROM semantic_cache
                 WHERE VECTOR_DISTANCE(query_embedding, :qvec, COSINE) < :threshold
                 """,
-                {"qvec": query_vec, "threshold": thresh},
+                {"qvec": to_vector(query_vec), "threshold": thresh},
             )
             count: int = cur.rowcount
             conn.commit()

@@ -6,6 +6,7 @@ Supports two embedding providers:
   - "ollama": real embeddings via a local Ollama instance
 """
 
+import array
 import hashlib
 import os
 import struct
@@ -53,6 +54,11 @@ def embed(text: str) -> list[float]:
     return _mock_embedding(text)
 
 
+def to_vector(values: list[float]) -> array.array:
+    """Wrap an embedding for binding to a VECTOR column (python-oracledb rejects plain lists)."""
+    return array.array("f", values)
+
+
 def insert_document(title: str, content: str) -> int:
     """Insert a document with its embedding. Returns the new document ID."""
     vector = embed(content)
@@ -68,7 +74,7 @@ def insert_document(title: str, content: str) -> int:
                 {
                     "title": title,
                     "content": content,
-                    "embedding": vector,
+                    "embedding": to_vector(vector),
                     "doc_id": doc_id_var,
                 },
             )
@@ -94,7 +100,7 @@ def _insert_row(
         {
             "title": title,
             "content": content,
-            "embedding": vector,
+            "embedding": to_vector(vector) if vector is not None else None,
             "parent_id": parent_id,
             "chunk_index": chunk_index,
             "doc_id": doc_id_var,
@@ -143,7 +149,7 @@ def search_similar(query: str, top_k: int = 5) -> list[dict[str, Any]]:
                 ORDER BY VECTOR_DISTANCE(embedding, :query_vec, COSINE)
                 FETCH FIRST :top_k ROWS ONLY
                 """,
-                {"query_vec": query_vector, "top_k": top_k},
+                {"query_vec": to_vector(query_vector), "top_k": top_k},
             )
             rows = cur.fetchall()
             return [

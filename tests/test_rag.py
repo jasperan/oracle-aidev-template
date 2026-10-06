@@ -71,7 +71,11 @@ def test_rag_with_cache(db_available):
     from app.rag import query
     from app.vector_search import insert_document
 
+    from app import cache
+
     insert_document("Cache Test Doc", "This is a document for cache testing.")
+    # Start from a cold cache so reruns against a persistent DB stay deterministic
+    cache.invalidate("cache test document content", threshold=0.5)
 
     # First query: cache miss
     r1 = query("cache test document content", use_cache=True)

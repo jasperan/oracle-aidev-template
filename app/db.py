@@ -5,6 +5,9 @@ from contextlib import contextmanager
 
 import oracledb
 
+# Return CLOB columns as str (not LOB handles) so results are usable and JSON-serializable.
+oracledb.defaults.fetch_lobs = False
+
 # Connection config from environment
 HOST = os.getenv("ORACLE_HOST", "localhost")
 PORT = int(os.getenv("ORACLE_PORT", "1521"))

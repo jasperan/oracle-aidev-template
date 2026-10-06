@@ -141,3 +141,12 @@ def test_insert_chunked_document_rolls_back_on_failure(monkeypatch):
     with pytest.raises(RuntimeError):
         insert_chunked_document("T", "p", [(0, "a"), (1, "b")])
     assert conn.commits == 0 and conn.rollbacks == 1
+
+
+def test_clobs_fetched_as_strings():
+    """CLOB columns must come back as str so API responses serialize."""
+    import oracledb
+
+    import app.db  # noqa: F401
+
+    assert oracledb.defaults.fetch_lobs is False

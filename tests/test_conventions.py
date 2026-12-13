@@ -15,7 +15,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILES = sorted((ROOT / "app").glob("*.py"))
-SQL_FILES = sorted((ROOT / "scripts").glob("*.sql"))
+SCRIPTS = ROOT / "scripts"
+SQL_FILES = sorted(SCRIPTS.glob("*.sql"))
 
 # Column names the project avoids: reserved words or keywords in Oracle SQL.
 RESERVED_COLUMN_NAMES = set("mode level comment value date type status user role size".split())
@@ -149,18 +150,18 @@ def _ddl() -> list[tuple[str, str, str]]:
     return columns
 
 
-def _schema_text() -> dict[str, str]:
-    """table -> every DDL statement that creates or alters it (lower-cased)."""
+def _fresh_schema_text() -> dict[str, str]:
+    """table -> DDL in scripts/init-schema.sql that creates or alters it (lower-cased).
+
+    Only that file counts: it is the schema a fresh database gets.
+    """
     schema: dict[str, str] = {}
-    for path in SQL_FILES:
-        text = _strip_comments(path.read_text())
-        for match in re.finditer(
-            r"(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+)(\w+)",
-            text,
-            re.IGNORECASE,
-        ):
-            statement = text[match.start() :].split(";", 1)[0]
-            schema[match[1].lower()] = schema.get(match[1].lower(), "") + statement.lower()
+    text = _strip_comments((SCRIPTS / "init-schema.sql").read_text())
+    for match in re.finditer(
+        r"(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+)(\w+)", text, re.IGNORECASE
+    ):
+        statement = text[match.start() :].split(";", 1)[0]
+        schema[match[1].lower()] = schema.get(match[1].lower(), "") + statement.lower()
     return schema
 
 
@@ -191,7 +192,8 @@ def test_connections_come_only_from_the_pool():
                 owner = node.func.value
                 if node.func.attr in standalone and getattr(owner, "id", None) == "oracledb":
                     offenders.append(f"{path.name}:{node.lineno} oracledb.{node.func.attr}()")
-                if node.func.attr == "acquire" and isinstance(owner, ast.Call):
+                named_pool = str(getattr(owner, "id", "")).endswith("pool")
+                if node.func.attr == "acquire" and (named_pool or isinstance(owner, ast.Call)):
                     offenders.append(f"{path.name}:{node.lineno} .acquire() on a pool")
             if isinstance(node, ast.ImportFrom) and node.module == "oracledb":
                 names = {a.name for a in node.names} & standalone
@@ -278,9 +280,9 @@ def test_ddl_follows_oracle_conventions():
     assert not problems, "\n".join(problems)
 
 
-def test_app_sql_names_only_tables_and_columns_the_scripts_define():
+def test_app_sql_names_only_tables_and_columns_init_schema_defines():
     """A column added in code but not in scripts/init-schema.sql breaks fresh databases."""
-    schema = _schema_text()
+    schema = _fresh_schema_text()
     problems = []
     for where, _, _, sql in _app_sql():
         table = re.search(r"\b(?:FROM|INTO|UPDATE)\s+(\w+)", sql, re.IGNORECASE)
@@ -288,7 +290,7 @@ def test_app_sql_names_only_tables_and_columns_the_scripts_define():
             continue
         name = table[1].lower()
         if name not in schema:
-            problems.append(f"{where}: table {name} is not created by scripts/*.sql")
+            problems.append(f"{where}: table {name} is not created by scripts/init-schema.sql")
             continue
         known = _words(schema[name])
         named: set[str] = set()
@@ -309,7 +311,7 @@ def test_app_sql_names_only_tables_and_columns_the_scripts_define():
             }
         missing = sorted(c for c in named if c.lower() not in known)
         if missing:
-            problems.append(f"{where}: {name} has no column {missing} in scripts/*.sql")
+            problems.append(f"{where}: {name} has no column {missing} in scripts/init-schema.sql")
     assert not problems, "\n".join(problems)
 
 

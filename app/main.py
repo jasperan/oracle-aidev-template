@@ -12,8 +12,10 @@ Endpoints:
   DELETE /cache       Invalidate cache entries by similarity
 """
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -32,7 +34,7 @@ from app.vector_search import (
 
 
 @asynccontextmanager
-async def lifespan(application: FastAPI):
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     yield
     close_pool()
 
@@ -87,7 +89,7 @@ class CacheInvalidate(BaseModel):
 
 
 @app.get("/")
-def health():
+def health() -> dict[str, Any]:
     """Database health check."""
     result = check_health()
     if result["status"] != "healthy":
@@ -96,14 +98,14 @@ def health():
 
 
 @app.post("/documents", status_code=201)
-def create_document(doc: DocumentCreate):
+def create_document(doc: DocumentCreate) -> dict[str, Any]:
     """Insert a document. The content is automatically embedded for vector search."""
     doc_id = insert_document(doc.title, doc.content)
     return {"id": doc_id, "title": doc.title}
 
 
 @app.post("/documents/ingest", status_code=201)
-def ingest_document(doc: DocumentIngest):
+def ingest_document(doc: DocumentIngest) -> dict[str, Any]:
     """Ingest a large document: auto-chunks it and embeds each chunk separately."""
     chunks = chunk_text(doc.content, chunk_size=doc.chunk_size, chunk_overlap=doc.chunk_overlap)
     if len(chunks) > MAX_INGEST_CHUNKS:
@@ -129,20 +131,20 @@ def ingest_document(doc: DocumentIngest):
 
 
 @app.get("/documents")
-def get_documents(limit: int = Query(default=50, ge=1, le=500)):
+def get_documents(limit: int = Query(default=50, ge=1, le=500)) -> list[dict[str, Any]]:
     """List stored documents."""
     return list_documents(limit=limit)
 
 
 @app.post("/search")
-def search(q: SearchQuery):
+def search(q: SearchQuery) -> dict[str, Any]:
     """Semantic similarity search across documents."""
     results = search_similar(q.query, top_k=q.top_k)
     return {"query": q.query, "results": results}
 
 
 @app.post("/rag")
-def rag_query(q: RAGQuery):
+def rag_query(q: RAGQuery) -> dict[str, Any]:
     """RAG: retrieve relevant documents, generate an answer using an LLM.
 
     Checks the semantic cache first. If a similar question was already answered,
@@ -157,13 +159,13 @@ def rag_query(q: RAGQuery):
 
 
 @app.get("/cache/stats")
-def cache_stats():
+def cache_stats() -> dict[str, Any]:
     """Return semantic cache statistics (total entries, total hits)."""
     return cache.stats()
 
 
 @app.delete("/cache")
-def cache_invalidate(q: CacheInvalidate):
+def cache_invalidate(q: CacheInvalidate) -> dict[str, Any]:
     """Delete cache entries semantically similar to the given query."""
     deleted = cache.invalidate(q.query, threshold=q.threshold)
     return {"deleted": deleted, "query": q.query}

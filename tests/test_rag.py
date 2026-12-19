@@ -68,10 +68,13 @@ def test_cache_invalidate(db_available):
 
 def test_rag_with_cache(db_available):
     """RAG should use cache on second identical query."""
+    from app import cache
     from app.rag import query
     from app.vector_search import insert_document
 
     insert_document("Cache Test Doc", "This is a document for cache testing.")
+    # Start from a cold cache so reruns against a persistent DB stay deterministic
+    cache.invalidate("cache test document content", threshold=0.5)
 
     # First query: cache miss
     r1 = query("cache test document content", use_cache=True)

@@ -21,7 +21,7 @@ def test_content_longer_than_the_limit_is_rejected(client):
 
 def test_chunk_count_over_the_limit_never_reaches_the_store(client, monkeypatch):
     calls = []
-    monkeypatch.setattr(main_mod, "insert_document", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(main_mod, "insert_chunked_document", lambda *a, **k: calls.append(a))
 
     text = ("Vector databases store embeddings and answer similarity queries. " * 3000)[:150_000]
     resp = client.post(

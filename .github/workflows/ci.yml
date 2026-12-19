@@ -28,10 +28,5 @@ jobs:
       - name: Type check with mypy
         run: mypy app/ --ignore-missing-imports
 
-      - name: Run mock-only tests
-        run: |
-          pytest tests/test_chunking.py \
-                 tests/test_vector_search.py::test_mock_embedding_deterministic \
-                 tests/test_vector_search.py::test_mock_embedding_different_inputs \
-                 tests/test_rag.py::test_chunking_integration_with_embedding \
-                 -v
+      - name: Run tests (database-backed tests skip themselves without Oracle)
+        run: pytest tests/ -v

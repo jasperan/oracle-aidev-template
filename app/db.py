@@ -1,9 +1,13 @@
 """Oracle Database connection pool management."""
 
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 
 import oracledb
+
+# Return CLOB columns as str (not LOB handles) so results are usable and JSON-serializable.
+oracledb.defaults.fetch_lobs = False
 
 # Connection config from environment.
 # No password default is shipped: ORACLE_PWD must be set explicitly, otherwise the
@@ -40,7 +44,7 @@ def get_pool() -> oracledb.ConnectionPool:
     return _pool
 
 
-def close_pool():
+def close_pool() -> None:
     """Close the connection pool."""
     global _pool
     if _pool is not None:
@@ -49,7 +53,7 @@ def close_pool():
 
 
 @contextmanager
-def get_connection():
+def get_connection() -> Iterator[oracledb.Connection]:
     """Get a connection from the pool (context manager)."""
     pool = get_pool()
     conn = pool.acquire()

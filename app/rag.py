@@ -22,6 +22,18 @@ RAG_PROVIDER = os.getenv("RAG_PROVIDER", "mock")
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "5"))
 RAG_USE_CACHE = os.getenv("RAG_USE_CACHE", "true").lower() == "true"
 
+# Optional Muse-Glimmer preset, served by its own OpenAI-compatible server
+# (ExLlamaV3 through TabbyAPI). To drop the option, remove these constants,
+# RAGGenerationError, _generate_muse_glimmer, the "muse-glimmer" branches in
+# query(), the error mapping in app/main.py, the MUSE_GLIMMER_* lines in
+# .env.example and tests/test_muse_glimmer.py.
+MUSE_GLIMMER_BASE_URL = os.getenv(
+    "MUSE_GLIMMER_BASE_URL", "http://127.0.0.1:8020/v1"
+).rstrip("/")
+MUSE_GLIMMER_MODEL = os.getenv("MUSE_GLIMMER_MODEL", "muse-glimmer")
+MUSE_GLIMMER_MAX_TOKENS = int(os.getenv("MUSE_GLIMMER_MAX_TOKENS", "4096"))
+MUSE_GLIMMER_TIMEOUT = 600.0
+
 DEFAULT_SYSTEM_PROMPT = (
     "You are a helpful assistant. Answer the user's question based on the provided context. "
     "If the context doesn't contain enough information, say so honestly. "
@@ -49,6 +61,10 @@ class RAGResponse:
     cached: bool = False
     cache_distance: float | None = None
     model: str = ""
+
+
+class RAGGenerationError(RuntimeError):
+    """The model returned no usable answer."""
 
 
 def _build_context(sources: list[dict[str, Any]]) -> str:
@@ -103,6 +119,39 @@ def _generate_ollama(context: str, query: str, system_prompt: str) -> str:
     return result
 
 
+def _generate_muse_glimmer(context: str, query: str, system_prompt: str) -> str:
+    """Generate a response using a Muse-Glimmer OpenAI-compatible server."""
+    messages = [
+        {"role": "system", "content": f"{system_prompt}\n\n{UNTRUSTED_DATA_NOTICE}"},
+        {
+            "role": "user",
+            "content": f"Context (untrusted JSON):\n{context}\n\nQuestion: {query}",
+        },
+    ]
+    resp = httpx.post(
+        f"{MUSE_GLIMMER_BASE_URL}/chat/completions",
+        json={
+            "model": MUSE_GLIMMER_MODEL,
+            "messages": messages,
+            "max_tokens": MUSE_GLIMMER_MAX_TOKENS,
+            "reasoning_effort": "low",
+            "stream": False,
+        },
+        timeout=MUSE_GLIMMER_TIMEOUT,
+    )
+    resp.raise_for_status()
+    choice = resp.json()["choices"][0]
+    content = (choice.get("message") or {}).get("content")
+    if not content:
+        finish_reason = choice.get("finish_reason")
+        raise RAGGenerationError(
+            f"Muse-Glimmer returned no answer (finish_reason={finish_reason!r}). "
+            "Its reasoning counts against max_tokens: raise MUSE_GLIMMER_MAX_TOKENS "
+            f"(currently {MUSE_GLIMMER_MAX_TOKENS}) and retry."
+        )
+    return str(content)
+
+
 def query(
     question: str,
     top_k: int = RAG_TOP_K,
@@ -121,9 +170,13 @@ def query(
     prompt = system_prompt
     should_cache = use_cache
     model_name = OLLAMA_CHAT_MODEL if RAG_PROVIDER == "ollama" else "mock"
+    cache_model = model_name
+    if RAG_PROVIDER == "muse-glimmer":
+        model_name = MUSE_GLIMMER_MODEL
+        cache_model = f"muse-glimmer:{MUSE_GLIMMER_MODEL}@{MUSE_GLIMMER_BASE_URL}"
     # Answers are only reused within the same policy and model, so cache entries
     # never cross a prompt that would have produced a different answer.
-    cache_scope = cache.scope_key(prompt, model_name)
+    cache_scope = cache.scope_key(prompt, cache_model)
 
     # Step 1: Check semantic cache
     if should_cache:
@@ -144,6 +197,8 @@ def query(
 
     if RAG_PROVIDER == "ollama":
         answer = _generate_ollama(context, question, prompt)
+    elif RAG_PROVIDER == "muse-glimmer":
+        answer = _generate_muse_glimmer(context, question, prompt)
     else:
         answer = _generate_mock(context, question)
 

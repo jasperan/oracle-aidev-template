@@ -114,7 +114,8 @@ Set `RAG_PROVIDER=muse-glimmer` to generate RAG answers with
 [Muse-Glimmer 1.5 30B](https://huggingface.co/oracomputing/Muse-Glimmer-1.5-30B-Ora-1.9bpw-OR).
 It is a text-only model that needs its own OpenAI-compatible server (ExLlamaV3 through
 TabbyAPI, about 8.7 GB of free GPU memory); it does not run in Ollama or llama.cpp and is
-not used for embeddings. The client sends `reasoning_effort: "low"`, a 4,096-token
+not used for embeddings. Add `--served-model-name muse-glimmer --port 8020 --disable-auth true --max-seq-len 32768` to the model page's
+TabbyAPI start command, and keep it on `127.0.0.1`, because it has no login. The client sends `reasoning_effort: "low"`, a 4,096-token
 `max_tokens` and a 600-second timeout. Because the model thinks before answering, a
 budget too small for its reasoning fails with a clear error instead of returning an
 empty answer; raise `MUSE_GLIMMER_MAX_TOKENS` if that happens.

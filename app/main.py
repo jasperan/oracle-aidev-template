@@ -24,7 +24,7 @@ from app import __version__, cache, rag
 from app.cache import CACHE_THRESHOLD
 from app.chunking import chunk_text
 from app.db import check_health, close_pool
-from app.rag import RAG_TOP_K, RAG_USE_CACHE
+from app.rag import RAG_TOP_K, RAG_USE_CACHE, RAGGenerationError
 from app.vector_search import (
     insert_chunked_document,
     insert_document,
@@ -150,11 +150,14 @@ def rag_query(q: RAGQuery) -> dict[str, Any]:
     Checks the semantic cache first. If a similar question was already answered,
     returns the cached response (saving an LLM call).
     """
-    response = rag.query(
-        question=q.question,
-        top_k=q.top_k,
-        use_cache=q.use_cache,
-    )
+    try:
+        response = rag.query(
+            question=q.question,
+            top_k=q.top_k,
+            use_cache=q.use_cache,
+        )
+    except RAGGenerationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     return asdict(response)
 
 

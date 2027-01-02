@@ -99,11 +99,31 @@ so the API and listener are not exposed on every host interface:
 | `EMBEDDING_PROVIDER` | `mock` | `mock` or `ollama` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama server URL |
 | `OLLAMA_MODEL` | `nomic-embed-text` | Ollama embedding model |
-| `RAG_PROVIDER` | `mock` | `mock` or `ollama` |
+| `RAG_PROVIDER` | `mock` | `mock`, `ollama`, or `muse-glimmer` |
 | `OLLAMA_CHAT_MODEL` | `qwen3:8b` | LLM for RAG generation |
 | `RAG_TOP_K` | `5` | Number of docs to retrieve for context |
 | `RAG_USE_CACHE` | `true` | Enable semantic caching |
 | `CACHE_SIMILARITY_THRESHOLD` | `0.15` | Cosine distance for cache hits |
+| `MUSE_GLIMMER_BASE_URL` | `http://127.0.0.1:8020/v1` | Muse-Glimmer OpenAI-compatible server |
+| `MUSE_GLIMMER_MODEL` | `muse-glimmer` | Model name sent to the Muse-Glimmer server |
+| `MUSE_GLIMMER_MAX_TOKENS` | `4096` | Answer plus reasoning budget for Muse-Glimmer |
+
+### Optional: Muse-Glimmer
+
+Set `RAG_PROVIDER=muse-glimmer` to generate RAG answers with
+[Muse-Glimmer 1.5 30B](https://huggingface.co/oracomputing/Muse-Glimmer-1.5-30B-Ora-1.9bpw-OR).
+It is a text-only model that needs its own OpenAI-compatible server (ExLlamaV3 through
+TabbyAPI, about 8.7 GB of free GPU memory); it does not run in Ollama or llama.cpp and is
+not used for embeddings. Add `--served-model-name muse-glimmer --port 8020 --disable-auth true --max-seq-len 32768` to the model page's
+TabbyAPI start command, and keep it on `127.0.0.1`, because it has no login. The client sends `reasoning_effort: "low"`, a 4,096-token
+`max_tokens` and a 600-second timeout. Because the model thinks before answering, a
+budget too small for its reasoning fails with a clear error instead of returning an
+empty answer; raise `MUSE_GLIMMER_MAX_TOKENS` if that happens.
+
+The option is self-contained and can be removed: delete the `MUSE_GLIMMER_*` variables,
+`RAGGenerationError`, `_generate_muse_glimmer` and the `muse-glimmer` branches in
+`app/rag.py`, the `RAGGenerationError` mapping in `app/main.py`, and
+`tests/test_muse_glimmer.py`.
 
 ## Development
 
